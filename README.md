@@ -4,6 +4,32 @@ Android-first Expo app and responsive React/Vite website for wheat-field fire re
 
 The GitHub Pages site is a **resume preview only**. It shows the website interface with reporting, tracking and officer login disabled; GitHub Pages cannot run this project's Spring Boot API or MySQL database. The full working stack still needs a separate host.
 
+## Pilot improvement phases
+
+Work is being delivered one phase at a time. **Phase 1 (report reliability) is implemented in this codebase**: public village lookup, database-backed idempotent report creation, and local retry for an unconfirmed submission. Phase 2 (farmer alerts) is implemented in this working tree. Phase 3 (farmer-focused interface changes), Phase 4 (voice input), and Phase 5 (electrical hazard reports) have not been started. The public GitHub Pages resume preview does not run these APIs; redeploy the full stack separately to exercise Phase 1 end to end.
+
+### Phase 1 retry and receipt behavior
+
+- `GET /api/villages` is public and returns active village names; officer/admin endpoints remain protected.
+- `POST /api/reports` requires an `Idempotency-Key` header (16–128 URL-safe characters). The website and app save a key with the draft and reuse it on retries. The database enforces key uniqueness and stores only a SHA-256 hash of the key, plus a request fingerprint. Repeating the same key and same report returns the original private receipt; reusing a key with edited details returns `409` and creates no second report. A new edited submission gets a new key.
+- If the network is unavailable or the request times out, neither client shows success. The resident gets a retry action and the always-visible `Call 112` button. Web retries stay in the current browser tab (`sessionStorage`); mobile retries are stored with Expo SecureStore. Both local queues expire after 24 hours and can be cleared by the resident. Keep the phone secure; anyone with access to the device/browser session may be able to read a retained draft on the web.
+- A retry sends the same report payload again; photo upload remains a separate best-effort request after the report receipt is confirmed.
+
+The automated Phase 1 coverage uses H2 and browser/mobile queue unit tests. It does not yet establish behavior against real MySQL, on an Android phone, or under actual weak-network conditions. Those are required manual checks before treating the pilot as operational.
+
+### Phase 2 farmer alerts and verification
+
+- Residents can opt in to a village using the Android app, and can opt out. The app stores the device token in Android SecureStore; the API stores it with the chosen village. A subscription deletion removes the device registration and its delivery references. The app asks for notification permission only after the farmer taps **Turn on village alerts**, and explains that the push token and village go to the pilot server.
+- Demo mode rejects subscriptions unless **This is a DEMO test device only** is selected. That checkbox is a self-selected demo enrollment, not identity verification; therefore keep the app and dashboard private to the test group during the pilot. Production mode must be activated only after organizational approval and a tested enrollment process.
+- An administrator must designate an active, named alert coordinator after training. Only that coordinator can change verification or send/correct/cancel alerts. Verification (`UNVERIFIED`, `CONFIRMED`, `NOT_CONFIRMED`) is distinct from report response status and stores officer name, account, and timestamp. The dashboard shows verification history.
+- A coordinator selects the report village and nearby villages and can send an **Unverified report** warning. Only active opted-in devices in those selected villages are targeted; demo mode further filters to test devices. Push text contains the broad village name and safety instructions, never the report reference, reporter details, exact pin, phone, description, or photo. Corrections and cancellation use the alert's original village targets and current active subscriptions.
+- Push response status distinguishes Expo accepting a push request from actual delivery. Expo acceptance does not prove a phone displayed the alert. The server does not query delivery receipts yet, and no alert can guarantee reach. Keep call 112 in an emergency.
+- A resident tracking a report can submit **I see smoke from a safe place** using the private report token. A farmer who opens a village push alert can submit the same sighting using that opted-in device token; the backend checks the device is active in one of that alert’s target villages. Sightings are rate limited and deduplicated per report/device; they never change verification automatically. The officer dashboard shows the count.
+- The unacknowledged timeout is visible to the reporter as a call-112 reminder. If an active backup coordinator is configured, the report appears with a backup dashboard warning and sound when their dashboard refreshes. No SMS or external paging integration is configured.
+- Push requires a real EAS project ID and Android FCM credentials configured in Expo/EAS. `EXPO_PUBLIC_EAS_PROJECT_ID` is intentionally unset in source. Android remote push requires an Expo development/production build; it does not work in Expo Go on Android with SDK 53+. Build after setting the variable and configuring FCM in the Expo project. The Expo push endpoint is used by the backend; configure `EXPO_ACCESS_TOKEN` only if your Expo project requires it. The backend handles request tickets as accepted/failed and does not claim delivery.
+- Automated Phase 2 tests use H2 plus a mocked Expo gateway. No real Expo push, Android device, EAS/FCM credential, MySQL deployment, or weak-network field test has been exercised.
+
+
 ## Safety behavior
 
 - Demo mode defaults to **on** (`DEMO_MODE=true`). Every client screen shows **“DEMO: no help will be sent. Call 112.”** Reports can be recorded and reviewed in the pilot dashboard, but this software does not contact 112 or dispatch anyone.
@@ -86,7 +112,7 @@ The automated H2 integration test covers report creation, token ownership, offic
 
 ## Test on an Android phone
 
-Install Node/npm and Expo Go on the phone, then connect the phone and development computer to the same trusted Wi-Fi. Start the backend bound to the LAN (`server.address=0.0.0.0` or configure your Spring server accordingly; the default embedded server binds all interfaces). Find the computer's LAN IP. In a new terminal:
+For report submission, install Node/npm and Expo Go on the phone, then connect the phone and development computer to the same trusted Wi-Fi. Start the backend bound to the LAN (`server.address=0.0.0.0` or configure your Spring server accordingly; the default embedded server binds all interfaces). Find the computer's LAN IP. In a new terminal:
 
 ```sh
 cd mobile
@@ -94,7 +120,7 @@ npm install
 EXPO_PUBLIC_API_URL=http://YOUR_COMPUTER_LAN_IP:8080/api npx expo start --lan
 ```
 
-Scan the QR code with Expo Go. Your firewall must allow port 8080 from that trusted network. For local HTTP only, Expo Go/dev builds need Android cleartext enabled; use an HTTPS development tunnel/reverse proxy for a safer device test. Do not send real residents' data over public Wi-Fi or plain HTTP. On Android emulator, the default API URL is `http://10.0.2.2:8080/api`.
+Scan the QR code with Expo Go. Farmer remote push needs an EAS development build and will not work in Expo Go on Android. Your firewall must allow port 8080 from that trusted network. For local HTTP only, Expo Go/dev builds need Android cleartext enabled; use an HTTPS development tunnel/reverse proxy for a safer device test. Do not send real residents' data over public Wi-Fi or plain HTTP. On Android emulator, the default API URL is `http://10.0.2.2:8080/api`.
 
 The app requests foreground location only when the user taps GPS. If permission/GPS fails, village and landmark entry continue to work. Selecting a photo is optional; it uploads after the report POST returns. For a locally prebuilt Android development app using plain HTTP on trusted Wi-Fi, run `APP_ALLOW_HTTP=true npx expo prebuild --platform android`; leave this unset for HTTPS/prod builds. Do not distribute an HTTP-enabled build.
 
@@ -116,17 +142,34 @@ For a shareable cloud APK, configure an EAS project with your own Expo account, 
 ## API overview
 
 - `GET /api/health`, `GET /api/villages`
-- `POST /api/reports` (returns reference + resident token)
+- `POST /api/reports` with required `Idempotency-Key` header (returns reference + resident token; same key and same body returns the same receipt)
 - `GET /api/reports/{ref}` with `X-Resident-Token`
 - `POST /api/reports/{ref}/photo` multipart, with `X-Resident-Token`
-- `POST /api/auth/login`, `GET /api/officer/reports`, `PATCH /api/officer/reports/{ref}/status`
+- `POST /api/auth/login`, `GET /api/officer/reports`, `PATCH /api/officer/reports/{ref}/status`, `PATCH /api/officer/reports/{ref}/verification`, `POST /api/officer/reports/{ref}/alerts`, `POST /api/officer/alerts/{id}/correction`, `POST /api/officer/alerts/{id}/cancel`, `GET /api/officer/alerts`, `POST/DELETE /api/alerts/subscription`, `POST /api/reports/{ref}/observations`, `POST /api/alerts/{id}/observations`
 - Admin-only `GET/POST/PATCH /api/admin/officers` and `/api/admin/villages`
 
 Status sequence: `SENT` → `ACKNOWLEDGED` → `TEAM_SENT` → `CLOSED`; admins may mark `FALSE_DUPLICATE` from open states. Every change is recorded in report history. MySQL schema is created/updated by Hibernate at startup; before a real service, replace `ddl-auto=update` with reviewed migrations and a retention/backup policy.
 
 ## Verified in this workspace
 
-- `mvn test`: passed, including a Spring MockMvc/H2 resident-to-officer API flow and invalid-login rejection.
-- `npm run build` in `website`: passed with Vite production output.
-- `npx expo export --platform android` in `mobile`: passed; Metro produced the Android JS bundle. This is not a signed APK.
+- `mvn test`: passed, including Spring MockMvc/H2 report and Phase 2 flows: demo-only subscriptions, coordinator-only verification with history, safe smoke observations that do not auto-confirm, alert send/correct/cancel (Expo gateway mocked), invalid-login rejection, public village lookup, idempotent replay and changed-details conflict.
+- `npm test` and `npm run build` in `website`: passed, including browser retry-queue expiry/clear behavior.
+- `npm test` in `mobile`: tests the SecureStore-backed retry queue's key reuse, edited payload key rotation, expiry and clear behavior.
+- `EXPO_HOME=/tmp/rohtas-expo EXPO_NO_TELEMETRY=1 npx expo export --platform android --output-dir /tmp/rohtas-mobile-phase2-check`: passed; Metro produced the Android JS bundle including the opt-in and notification code. This is not a signed APK, EAS build or device test.
 - Full live website/app → MySQL → officer dashboard flow and Android install were **not** run here. Docker, MySQL, `adb`/Android SDK, Expo account, deployment domain and organizational approval are not available in this environment.
+
+### Phase 1 manual checks still required
+
+1. Start the API against real MySQL and open the website; confirm village names load without logging in.
+2. Submit one report, then retry the same request with its saved key. Confirm one database row and the same reference/private token are returned. Reuse the key with edited details and confirm HTTP `409`.
+3. Use the Android app against the same HTTPS API, turn off the network, type a report and submit. Confirm the receipt is **not** shown, the draft survives app restart, `Call 112` remains available, and retry after restoring the network creates one report visible to the officer dashboard.
+4. Repeat with throttled/slow internet, check a request timeout followed by retry, then delete a queued draft and confirm it is gone. Do not use real resident information during these checks.
+
+### Phase 2 manual checks still required
+
+1. Create an Expo EAS project, configure Android FCM credentials, set `EXPO_PUBLIC_EAS_PROJECT_ID`, create a development build, and install it on a real Android phone. Do not test remote notifications using Android Expo Go.
+2. With `DEMO_MODE=true`, opt in a test phone, select its village and tick the demo test-device box. Verify notification permission appears only after tapping the opt-in button, then check the API stores the subscription. Opt out and verify it is removed.
+3. Add named officer accounts and have the admin designate a trained coordinator. Verify an ordinary officer gets `403` for verification and alert controls.
+4. Submit a test report; send an unverified alert to selected villages. Confirm only opted-in demo devices receive it; inspect content for broad area only. Correct and cancel, confirming same targets and no reporter details/exact location. Check Expo ticket status versus actual notification receipt on each phone.
+5. Submit a smoke observation from the reporter's safe place and another from an opted-in farmer who opened the alert. Confirm officer dashboard count increments but verification stays `UNVERIFIED`; repeat and confirm it does not create a duplicate observation. Confirm a device outside the selected village audience is rejected.
+6. Repeat against real MySQL, weak internet and multiple low-cost Android devices. Verify acknowledgement timeout behavior with an intentionally short test timeout. Never use real incident data before organizational approval and a privacy/retention procedure.
