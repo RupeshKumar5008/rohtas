@@ -2,6 +2,8 @@
 
 Android-first Expo app and responsive React/Vite website for wheat-field fire reports in Kargahar, Rohtas, Bihar. Both clients use one Spring Boot API and MySQL database. The attached concept HTML informed the simple location-first report form and the clear emergency disclaimer.
 
+The GitHub Pages site is a **resume preview only**. It shows the website interface with reporting, tracking and officer login disabled; GitHub Pages cannot run this project's Spring Boot API or MySQL database. The full working stack still needs a separate host.
+
 ## Safety behavior
 
 - Demo mode defaults to **on** (`DEMO_MODE=true`). Every client screen shows **“DEMO: no help will be sent. Call 112.”** Reports can be recorded and reviewed in the pilot dashboard, but this software does not contact 112 or dispatch anyone.
