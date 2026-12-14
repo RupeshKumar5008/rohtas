@@ -1,0 +1,11 @@
+.env
+**/node_modules/
+**/dist/
+**/target/
+backend/uploads/
+mobile/.expo/
+mobile/android/
+mobile/ios/
+mobile/*.apk
+work-npm-cache/
+website/.vite/
