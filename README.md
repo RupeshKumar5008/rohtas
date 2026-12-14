@@ -27,7 +27,7 @@ The automated Phase 1 coverage uses H2 and browser/mobile queue unit tests. It d
 - A resident tracking a report can submit **I see smoke from a safe place** using the private report token. A farmer who opens a village push alert can submit the same sighting using that opted-in device token; the backend checks the device is active in one of that alert’s target villages. Sightings are rate limited and deduplicated per report/device; they never change verification automatically. The officer dashboard shows the count.
 - The unacknowledged timeout is visible to the reporter as a call-112 reminder. If an active backup coordinator is configured, the report appears with a backup dashboard warning and sound when their dashboard refreshes. No SMS or external paging integration is configured.
 - Push requires a real EAS project ID and Android FCM credentials configured in Expo/EAS. `EXPO_PUBLIC_EAS_PROJECT_ID` is intentionally unset in source. Android remote push requires an Expo development/production build; it does not work in Expo Go on Android with SDK 53+. Build after setting the variable and configuring FCM in the Expo project. The Expo push endpoint is used by the backend; configure `EXPO_ACCESS_TOKEN` only if your Expo project requires it. The backend handles request tickets as accepted/failed and does not claim delivery.
-- Automated Phase 2 tests use H2 plus a mocked Expo gateway. No real Expo push, Android device, EAS/FCM credential, MySQL deployment, or weak-network field test has been exercised.
+- Automated Phase 2 tests use H2 plus a mocked Expo gateway. No real Expo push, Android device, EAS/FCM credential, MySQL deployment, Render account deployment, or weak-network field test has been exercised.
 
 
 ## Safety behavior
@@ -48,7 +48,7 @@ There is no connection, agreement, or integration with 112, police, fire service
 
 ## Run the full stack with Docker
 
-Requirements: Docker Engine with the Compose plugin, and a domain for a public TLS deployment. Docker is not installed in the build environment used for this delivery, so this compose stack was not run here.
+Requirements: Docker Engine with the Compose plugin, and a domain for a public TLS deployment. Docker is not installed in the build environment used for this delivery, so this Compose stack was not run here.
 
 ```sh
 cp .env.example .env
@@ -61,9 +61,18 @@ docker compose logs -f backend gateway
 
 Caddy serves the site and `/api` on one HTTPS origin and obtains certificates for the configured public domain. In production, allow inbound ports 80/443, keep 3306 and 8080 private, back up `mysql_data`, and protect `.env`. The backend creates its first admin account from `BOOTSTRAP_ADMIN_USER` and `BOOTSTRAP_ADMIN_PASSWORD` only when that username does not already exist. After first boot, rotate/change credentials through account provisioning before sharing a live pilot; the app intentionally has no public officer signup or password-reset flow. Village list starts with Kargahar and Purahara Barahari as pilot seed entries and admins can add/deactivate entries.
 
-### Railway deployment (optional)
+### Render full-stack deployment
 
-Railway does not run Compose directly. Create one Railway project with a managed MySQL service, an API service connected to this GitHub repository with root directory `/backend`, and a website service connected to the same repository with root directory `/website`. Both application services build from their local Dockerfiles. Give the **website only** a public Railway domain; keep MySQL and the API private. Name the managed database service `MySQL`. In website Variables, set `API_UPSTREAM=backend.railway.internal:8080` and leave Railway's assigned `PORT` intact; nginx will proxy the website's same-origin `/api` requests privately to the API. In API Variables, set `PORT=8080`, `DB_URL=jdbc:mysql://${{MySQL.MYSQLHOST}}:${{MySQL.MYSQLPORT}}/${{MySQL.MYSQLDATABASE}}?useSSL=false&serverTimezone=UTC`, `DB_USER=${{MySQL.MYSQLUSER}}`, `DB_PASSWORD=${{MySQL.MYSQLPASSWORD}}`, `DEMO_MODE=true`, `ACK_TIMEOUT_MINUTES=5`, `BOOTSTRAP_ADMIN_USER`, `BOOTSTRAP_ADMIN_PASSWORD` (a newly generated secret), and `CORS_ORIGINS=https://YOUR-WEBSITE-DOMAIN`. Add a health check `/api/health` to the API service. Keep the API and MySQL private. Photos are stored in MySQL so the website does not need a separate persistent upload volume. Confirm MySQL storage is persistent before deploying. Railway's free plan currently provides $5/month in usage and may sleep services; do not upgrade to a paid plan without reviewing its pricing and approving the charge. For the mobile APK, build with `EXPO_PUBLIC_API_URL=https://YOUR-WEBSITE-DOMAIN/api` so it uses the website's same-origin API proxy.
+The GitHub Pages site is only a static preview. To enable its report, tracking, and officer forms, use the checked-in `render.yaml` Blueprint to create the API and persistent MySQL service on Render. The existing Pages workflow detects the `VITE_API_URL` repository variable: while it is unset, the page remains a disabled preview; after setting it to the deployed API URL ending in `/api`, the workflow publishes the connected site.
+
+1. Connect the public `RupeshKumar5008/rohtas` GitHub repository to a Render account and create a Blueprint from `render.yaml`.
+2. Render creates a private MySQL 8.4 service with a 10 GB persistent disk and a public Spring API. Keep `DEMO_MODE=true`. Enter a new admin username and password in Render's protected setup form; do not put credentials in GitHub or this chat.
+3. Wait for `/api/health` to pass and copy the API's HTTPS URL. Add a GitHub repository Actions variable named `VITE_API_URL` with that URL plus `/api`, such as `https://YOUR-API.onrender.com/api`. The Pages workflow then builds the website with API access enabled. The app's `EXPO_PUBLIC_API_URL` must use the same HTTPS URL when producing an Android build.
+4. Verify public village lookup, submit a dummy report, track it with its private token, and sign in as the bootstrap admin. Keep all use test-only until an organization approves data handling.
+
+**Cost and availability:** Render currently lists the smallest paid private compute at $7/month and persistent disks at $0.25/GB/month. The configured 10 GB MySQL disk is about $2.50/month, for an estimated minimum of about **$9.50/month** before taxes, bandwidth, or other account usage. The API is on Render's free plan, which can sleep after 15 idle minutes and take about a minute to wake; it is not an emergency-grade availability guarantee. Check Render's current [pricing](https://render.com/pricing) before creating the Blueprint. Do not approve an upgrade or add-ons without reviewing their cost.
+
+The database is private; do not enable a public database endpoint. Render's persistent disk is single-instance storage, so this MySQL service must remain one instance. Back up MySQL with `mysqldump`; do not treat disk snapshots as a safe MySQL restore method.
 
 Set `DEMO_MODE=false` only after the responsible organization approves live collection and staffs the officer dashboard. This still does **not** create any 112 integration or dispatch. It only changes the demo label on stored pilot records; use an official emergency channel separately.
 

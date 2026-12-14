@@ -31,7 +31,8 @@ jobs:
         working-directory: website
         env:
           GITHUB_PAGES: "true"
-          VITE_STATIC_SHOWCASE: "true"
+          VITE_API_URL: ${{ vars.VITE_API_URL }}
+          VITE_STATIC_SHOWCASE: ${{ vars.VITE_API_URL == '' && 'true' || 'false' }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: website/dist

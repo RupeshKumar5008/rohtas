@@ -1,0 +1,53 @@
+services:
+  - type: pserv
+    name: rohtas-fire-mysql
+    runtime: docker
+    plan: 0.5c-512mb
+    region: singapore
+    dockerfilePath: ./deploy/render/mysql/Dockerfile
+    dockerContext: .
+    disk:
+      name: mysql-data
+      mountPath: /var/lib/mysql
+      sizeGB: 10
+    envVars:
+      - key: MYSQL_DATABASE
+        value: rohtas_fire
+      - key: MYSQL_USER
+        value: fire_app
+      - key: MYSQL_PASSWORD
+        generateValue: true
+      - key: MYSQL_ROOT_PASSWORD
+        generateValue: true
+
+  - type: web
+    name: rohtas-fire-api
+    runtime: docker
+    plan: free
+    region: singapore
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: DB_URL
+        value: jdbc:mysql://rohtas-fire-mysql:3306/rohtas_fire?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      - key: DB_USER
+        fromService:
+          type: pserv
+          name: rohtas-fire-mysql
+          envVarKey: MYSQL_USER
+      - key: DB_PASSWORD
+        fromService:
+          type: pserv
+          name: rohtas-fire-mysql
+          envVarKey: MYSQL_PASSWORD
+      - key: BOOTSTRAP_ADMIN_USER
+        sync: false
+      - key: BOOTSTRAP_ADMIN_PASSWORD
+        sync: false
+      - key: DEMO_MODE
+        value: "true"
+      - key: ACK_TIMEOUT_MINUTES
+        value: "5"
+      - key: CORS_ORIGINS
+        value: https://rupeshkumar5008.github.io
