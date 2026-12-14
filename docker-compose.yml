@@ -25,16 +25,17 @@ services:
       ACK_TIMEOUT_MINUTES: ${ACK_TIMEOUT_MINUTES:-5}
       BOOTSTRAP_ADMIN_USER: ${BOOTSTRAP_ADMIN_USER:?Set BOOTSTRAP_ADMIN_USER in .env}
       BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:?Set BOOTSTRAP_ADMIN_PASSWORD in .env}
-      UPLOAD_DIR: /data/uploads
       CORS_ORIGINS: https://${DOMAIN}
-    volumes:
-      - report_photos:/data/uploads
     depends_on:
       database:
         condition: service_healthy
   website:
     build: ./website
     restart: unless-stopped
+    environment:
+      PORT: 80
+      API_UPSTREAM: backend:8080
+      NGINX_ENVSUBST_FILTER: '^(PORT|API_UPSTREAM)$'
   gateway:
     image: caddy:2
     restart: unless-stopped
@@ -51,6 +52,5 @@ services:
     depends_on: [backend, website]
 volumes:
   mysql_data:
-  report_photos:
   caddy_data:
   caddy_config:
