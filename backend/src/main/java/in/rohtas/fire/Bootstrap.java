@@ -1,0 +1,3 @@
+package in.rohtas.fire;
+import org.springframework.boot.CommandLineRunner; import org.springframework.context.annotation.*; import org.springframework.security.crypto.password.PasswordEncoder;
+@Configuration class Bootstrap { @Bean CommandLineRunner setup(OfficerRepo officers,VillageRepo villages,PasswordEncoder enc){return args->{String user=System.getenv("BOOTSTRAP_ADMIN_USER"),pass=System.getenv("BOOTSTRAP_ADMIN_PASSWORD");if(user!=null&&!user.isBlank()&&pass!=null&&pass.length()>=12&&officers.findByUsername(user).isEmpty())officers.save(new Officer(user,enc.encode(pass),Role.ADMIN,"Pilot administrator",false));if(villages.count()==0)for(String name:new String[]{"Kargahar","Purahara Barahari"})villages.save(new Village(name));};} }
